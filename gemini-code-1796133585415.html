@@ -1,0 +1,1119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Real-Time Face Analyzer</title>
+  <style>
+    :root {
+      --bg: #070b12;
+      --panel: rgba(12, 18, 30, 0.78);
+      --border: rgba(255, 255, 255, 0.14);
+      --text: #f3f7ff;
+      --muted: #98a6be;
+      --accent: #38bdf8;
+      --good: #34d399;
+      --mid: #fbbf24;
+      --low: #f87171;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    .app {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000;
+    }
+
+    /* Camera + Overlay Viewport */
+    .stage {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    .stage.mirrored video,
+    .stage.mirrored canvas {
+      transform: scaleX(-1);
+    }
+
+    video, canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    canvas {
+      pointer-events: none;
+    }
+
+    /* Top Bar */
+    .top-bar {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      padding: max(14px, env(safe-area-inset-top)) 14px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: linear-gradient(to bottom, rgba(5, 8, 15, 0.78), transparent);
+      z-index: 10;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.2px;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--mid);
+      box-shadow: 0 0 10px currentColor;
+    }
+
+    .dot.live {
+      background: var(--good);
+      color: var(--good);
+      animation: pulse 1.6s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .icon-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      height: 40px;
+      padding: 0 13px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.14s ease, background 0.15s ease, opacity 0.15s ease;
+    }
+
+    .icon-btn:active {
+      transform: scale(0.95);
+    }
+
+    .icon-btn:disabled {
+      opacity: 0.5;
+      pointer-events: none;
+    }
+
+    .icon-btn svg {
+      width: 17px;
+      height: 17px;
+      flex-shrink: 0;
+    }
+
+    /* Guidance Pill */
+    .status-pill {
+      position: absolute;
+      top: calc(max(14px, env(safe-area-inset-top)) + 52px);
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(10, 15, 25, 0.72);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      font-size: 12px;
+      font-weight: 500;
+      color: #dbe7ff;
+      white-space: nowrap;
+      transition: opacity 0.2s ease;
+    }
+
+    /* Bottom Analysis Panel */
+    .panel {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: max(12px, env(safe-area-inset-bottom));
+      max-width: 520px;
+      margin: 0 auto;
+      padding: 14px 16px;
+      border-radius: 22px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+      z-index: 10;
+    }
+
+    .score-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 12px;
+    }
+
+    .score-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .ring-wrap {
+      position: relative;
+      width: 68px;
+      height: 68px;
+      flex-shrink: 0;
+    }
+
+    .ring-wrap svg {
+      width: 68px;
+      height: 68px;
+      transform: rotate(-90deg);
+    }
+
+    .ring-bg {
+      fill: none;
+      stroke: rgba(255, 255, 255, 0.12);
+      stroke-width: 6;
+    }
+
+    .ring-fg {
+      fill: none;
+      stroke: var(--accent);
+      stroke-width: 6;
+      stroke-linecap: round;
+      stroke-dasharray: 176;
+      stroke-dashoffset: 176;
+      transition: stroke-dashoffset 0.2s ease, stroke 0.25s ease;
+    }
+
+    .ring-value {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      line-height: 1;
+    }
+
+    .ring-num {
+      font-size: 21px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ring-den {
+      font-size: 10px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .score-meta h2 {
+      font-size: 16px;
+      font-weight: 700;
+      margin-bottom: 3px;
+    }
+
+    .score-sub {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.3;
+    }
+
+    .freeze-btn {
+      appearance: none;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      background: rgba(56, 189, 248, 0.16);
+      color: #e0f2fe;
+      padding: 9px 14px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s ease, transform 0.12s ease;
+    }
+
+    .freeze-btn.active {
+      background: rgba(52, 211, 153, 0.24);
+      border-color: rgba(52, 211, 153, 0.55);
+      color: #d1fae5;
+    }
+
+    .freeze-btn:active {
+      transform: scale(0.95);
+    }
+
+    /* Metric Bars */
+    .metrics {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px 14px;
+    }
+
+    .metric-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11.5px;
+      margin-bottom: 4px;
+      color: #d6e2f5;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .metric-head span:last-child {
+      font-weight: 700;
+      color: #fff;
+    }
+
+    .bar {
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: var(--accent);
+      transition: width 0.2s ease, background 0.25s ease;
+    }
+
+    .footnote {
+      margin-top: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10.5px;
+      color: var(--muted);
+      gap: 8px;
+    }
+
+    /* Loading / Error Overlay */
+    .overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 25;
+      background: rgba(7, 11, 18, 0.9);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+    }
+
+    .overlay.hidden {
+      display: none;
+    }
+
+    .overlay-card {
+      max-width: 340px;
+      width: 100%;
+      padding: 24px 20px;
+      border-radius: 22px;
+      background: rgba(17, 25, 40, 0.92);
+      border: 1px solid var(--border);
+    }
+
+    .spinner {
+      width: 36px;
+      height: 36px;
+      border: 3px solid rgba(255, 255, 255, 0.15);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      margin: 0 auto 14px;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .overlay-card h3 {
+      font-size: 17px;
+      margin-bottom: 8px;
+    }
+
+    .overlay-card p {
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.45;
+      margin-bottom: 16px;
+    }
+
+    .primary-btn {
+      appearance: none;
+      width: 100%;
+      padding: 12px 16px;
+      border: none;
+      border-radius: 12px;
+      background: var(--accent);
+      color: #04131d;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div id="stage" class="stage mirrored">
+      <video id="video" autoplay playsinline muted></video>
+      <canvas id="overlay"></canvas>
+    </div>
+
+    <header class="top-bar">
+      <div class="brand">
+        <span id="liveDot" class="dot"></span>
+        <span id="camLabel">Front Cam</span>
+      </div>
+      <div class="controls">
+        <button id="modeBtn" class="icon-btn" type="button" title="Toggle HUD Mode">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
+            <path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" />
+          </svg>
+          <span id="modeText">Guides</span>
+        </button>
+        <button id="switchBtn" class="icon-btn" type="button" title="Switch Camera">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M17 2l4 4-4 4" />
+            <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+            <path d="M7 22l-4-4 4-4" />
+            <path d="M21 13v1a4 4 0 0 1-4 4H3" />
+          </svg>
+          <span>Flip</span>
+        </button>
+      </div>
+    </header>
+
+    <div id="statusPill" class="status-pill">Initializing camera & AI landmarks...</div>
+
+    <section class="panel" aria-live="polite">
+      <div class="score-row">
+        <div class="score-left">
+          <div class="ring-wrap">
+            <svg viewBox="0 0 68 68">
+              <circle class="ring-bg" cx="34" cy="34" r="28"></circle>
+              <circle id="scoreRing" class="ring-fg" cx="34" cy="34" r="28"></circle>
+            </svg>
+            <div class="ring-value">
+              <span id="overallNum" class="ring-num">--</span>
+              <span class="ring-den">/ 10</span>
+            </div>
+          </div>
+          <div class="score-meta">
+            <h2 id="tierTitle">Waiting for Face</h2>
+            <p id="expressionText" class="score-sub">Center your face in good lighting</p>
+          </div>
+        </div>
+        <button id="freezeBtn" class="freeze-btn" type="button">Freeze</button>
+      </div>
+
+      <div class="metrics">
+        <div>
+          <div class="metric-head"><span>Symmetry</span><span id="mSym">--</span></div>
+          <div class="bar"><div id="bSym" class="bar-fill"></div></div>
+        </div>
+        <div>
+          <div class="metric-head"><span>Golden Ratios</span><span id="mRatio">--</span></div>
+          <div class="bar"><div id="bRatio" class="bar-fill"></div></div>
+        </div>
+        <div>
+          <div class="metric-head"><span>Facial Thirds</span><span id="mThirds">--</span></div>
+          <div class="bar"><div id="bThirds" class="bar-fill"></div></div>
+        </div>
+        <div>
+          <div class="metric-head"><span>Jaw & Contour</span><span id="mJaw">--</span></div>
+          <div class="bar"><div id="bJaw" class="bar-fill"></div></div>
+        </div>
+      </div>
+
+      <div class="footnote">
+        <span id="shapeTag">Face Shape: --</span>
+        <span>Geometric landmark score (for fun)</span>
+      </div>
+    </section>
+
+    <div id="overlayModal" class="overlay">
+      <div class="overlay-card">
+        <div id="modalSpinner" class="spinner"></div>
+        <h3 id="modalTitle">Loading Face Analyzer</h3>
+        <p id="modalDesc">Downloading real-time 468-point facial landmark model and requesting camera access.</p>
+        <button id="startBtn" class="primary-btn" style="display:none;" type="button">Enable Camera</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import {
+      FaceLandmarker,
+      FilesetResolver
+    } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
+
+    // DOM Elements
+    const stage = document.getElementById("stage");
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("overlay");
+    const ctx = canvas.getContext("2d");
+
+    const liveDot = document.getElementById("liveDot");
+    const camLabel = document.getElementById("camLabel");
+    const switchBtn = document.getElementById("switchBtn");
+    const modeBtn = document.getElementById("modeBtn");
+    const modeText = document.getElementById("modeText");
+    const freezeBtn = document.getElementById("freezeBtn");
+    const statusPill = document.getElementById("statusPill");
+
+    const scoreRing = document.getElementById("scoreRing");
+    const overallNum = document.getElementById("overallNum");
+    const tierTitle = document.getElementById("tierTitle");
+    const expressionText = document.getElementById("expressionText");
+    const shapeTag = document.getElementById("shapeTag");
+
+    const mSym = document.getElementById("mSym");
+    const mRatio = document.getElementById("mRatio");
+    const mThirds = document.getElementById("mThirds");
+    const mJaw = document.getElementById("mJaw");
+    const bSym = document.getElementById("bSym");
+    const bRatio = document.getElementById("bRatio");
+    const bThirds = document.getElementById("bThirds");
+    const bJaw = document.getElementById("bJaw");
+
+    const overlayModal = document.getElementById("overlayModal");
+    const modalSpinner = document.getElementById("modalSpinner");
+    const modalTitle = document.getElementById("modalTitle");
+    const modalDesc = document.getElementById("modalDesc");
+    const startBtn = document.getElementById("startBtn");
+
+    // State
+    let faceLandmarker = null;
+    let currentStream = null;
+    let facingMode = "user"; // 'user' | 'environment'
+    let isSwitching = false;
+    let isFrozen = false;
+    let lastVideoTime = -1;
+    let hudModes = ["Guides", "Mesh", "Clean"];
+    let hudModeIdx = 0;
+
+    // Smoothed metrics
+    let smooth = null;
+    const ALPHA = 0.16;
+
+    // Face contour landmark loop for drawing
+    const FACE_OVAL = [
+      10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288,
+      397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136,
+      172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109, 10
+    ];
+    const LEFT_EYE = [33, 160, 158, 133, 153, 144, 33];
+    const RIGHT_EYE = [362, 385, 387, 263, 373, 380, 362];
+    const LIPS_OUTER = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185, 61];
+    const SYMMETRY_PAIRS = [
+      [33, 263],   // Outer eye corners
+      [133, 362],  // Inner eye corners
+      [159, 386],  // Upper eyelids
+      [70, 300],   // Outer eyebrows
+      [105, 334],  // Mid eyebrows
+      [234, 454],  // Cheekbones
+      [129, 358],  // Nose wings
+      [61, 291],   // Mouth corners
+      [172, 397],  // Jaw angles
+      [149, 378]   // Lower jaw
+    ];
+
+    const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+    const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+    const scoreColor = (s) => (s >= 8.0 ? "#34d399" : s >= 6.5 ? "#38bdf8" : s >= 5.0 ? "#fbbf24" : "#f87171");
+
+    function showModal(title, desc, showButton = false, showSpin = false) {
+      modalTitle.textContent = title;
+      modalDesc.textContent = desc;
+      startBtn.style.display = showButton ? "block" : "none";
+      modalSpinner.style.display = showSpin ? "block" : "none";
+      overlayModal.classList.remove("hidden");
+    }
+
+    function hideModal() {
+      overlayModal.classList.add("hidden");
+    }
+
+    function resizeCanvas() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(window.innerWidth * dpr);
+      canvas.height = Math.floor(window.innerHeight * dpr);
+    }
+
+    window.addEventListener("resize", resizeCanvas);
+    resizeCanvas();
+
+    // Load MediaPipe FaceLandmarker with GPU->CPU fallback
+    async function initLandmarker() {
+      const vision = await FilesetResolver.forVisionTasks(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+      );
+
+      const modelAssetPath =
+        "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+
+      try {
+        faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
+          baseOptions: { modelAssetPath, delegate: "GPU" },
+          outputFaceBlendshapes: true,
+          runningMode: "VIDEO",
+          numFaces: 1
+        });
+      } catch {
+        faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
+          baseOptions: { modelAssetPath, delegate: "CPU" },
+          outputFaceBlendshapes: true,
+          runningMode: "VIDEO",
+          numFaces: 1
+        });
+      }
+    }
+
+    function stopCamera() {
+      if (currentStream) {
+        currentStream.getTracks().forEach((track) => track.stop());
+        currentStream = null;
+      }
+      video.srcObject = null;
+    }
+
+    async function startCamera(mode) {
+      stopCamera();
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error("Camera API unavailable. Open this file via HTTPS or localhost.");
+      }
+
+      const constraintsList = [
+        {
+          video: {
+            facingMode: { exact: mode },
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          },
+          audio: false
+        },
+        {
+          video: {
+            facingMode: { ideal: mode },
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          },
+          audio: false
+        },
+        { video: true, audio: false }
+      ];
+
+      let stream = null;
+      let lastErr = null;
+      for (const constraints of constraintsList) {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia(constraints);
+          break;
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+
+      if (!stream) {
+        throw lastErr || new Error("Could not access camera.");
+      }
+
+      currentStream = stream;
+      video.srcObject = stream;
+
+      // Determine actual facing mode from active track if available
+      const settings = stream.getVideoTracks()[0]?.getSettings?.() || {};
+      const actualMode = settings.facingMode || mode;
+      facingMode = actualMode === "environment" ? "environment" : mode;
+
+      const isFront = facingMode === "user";
+      stage.classList.toggle("mirrored", isFront);
+      camLabel.textContent = isFront ? "Front Cam" : "Back Cam";
+      smooth = null;
+      lastVideoTime = -1;
+
+      await new Promise((resolve) => {
+        if (video.readyState >= 1) resolve();
+        else video.onloadedmetadata = () => resolve();
+      });
+
+      await video.play();
+      liveDot.classList.add("live");
+    }
+
+    // Geometric Face Analysis (pixel-space coordinates to prevent aspect ratio distortion)
+    function analyzeFace(landmarks, blendshapes, vw, vh) {
+      const pts = landmarks.map((lm) => ({ x: lm.x * vw, y: lm.y * vh, z: lm.z * vw }));
+
+      const forehead = pts[10];
+      const brow = pts[9];
+      const glabella = pts[168];
+      const noseTip = pts[1];
+      const subnasale = pts[2];
+      const chin = pts[152];
+      const leftCheek = pts[234];
+      const rightCheek = pts[454];
+      const leftJaw = pts[172];
+      const rightJaw = pts[397];
+      const leftEyeOut = pts[33];
+      const leftEyeIn = pts[133];
+      const rightEyeIn = pts[362];
+      const rightEyeOut = pts[263];
+      const leftMouth = pts[61];
+      const rightMouth = pts[291];
+      const leftNose = pts[129];
+      const rightNose = pts[358];
+
+      const faceHeight = Math.max(dist(forehead, chin), 1);
+      const faceWidth = Math.max(dist(leftCheek, rightCheek), 1);
+
+      // Head yaw check (frontal alignment)
+      const noseToL = dist(noseTip, leftCheek);
+      const noseToR = dist(noseTip, rightCheek);
+      const yawAsym = Math.abs(noseToL - noseToR) / Math.max(noseToL + noseToR, 1);
+
+      // Build roll-invariant face coordinate frame (v = vertical midline, u = horizontal)
+      const vx = (chin.x - forehead.x) / faceHeight;
+      const vy = (chin.y - forehead.y) / faceHeight;
+      const ux = -vy;
+      const uy = vx;
+      const origin = {
+        x: (glabella.x + subnasale.x) * 0.5,
+        y: (glabella.y + subnasale.y) * 0.5
+      };
+
+      // 1. Bilateral Symmetry (0 - 10)
+      let symErrorSum = 0;
+      for (const [li, ri] of SYMMETRY_PAIRS) {
+        const L = pts[li];
+        const R = pts[ri];
+        const dL = Math.abs((L.x - origin.x) * ux + (L.y - origin.y) * uy);
+        const dR = Math.abs((R.x - origin.x) * ux + (R.y - origin.y) * uy);
+        const yL = (L.x - origin.x) * vx + (L.y - origin.y) * vy;
+        const yR = (R.x - origin.x) * vx + (R.y - origin.y) * vy;
+
+        const horizErr = Math.abs(dL - dR) / Math.max(dL + dR, 1);
+        const vertErr = Math.abs(yL - yR) / faceHeight;
+        symErrorSum += horizErr * 0.72 + vertErr * 1.35;
+      }
+      const avgSymErr = symErrorSum / SYMMETRY_PAIRS.length;
+      const symmetry = clamp(10 - avgSymErr * 28, 3.0, 9.9);
+
+      // 2. Golden Ratios & Proportions (0 - 10)
+      // Face height / width (MediaPipe mesh top is mid-upper forehead, ideal ~1.35-1.48)
+      const hwRatio = faceHeight / faceWidth;
+      const hwScore = 10 - Math.abs(hwRatio - 1.40) * 10.5;
+
+      // Mouth width to nose width (ideal ~1.50 - 1.62)
+      const mouthW = dist(leftMouth, rightMouth);
+      const noseW = Math.max(dist(leftNose, rightNose), 1);
+      const mnRatio = mouthW / noseW;
+      const mnScore = 10 - Math.abs(mnRatio - 1.56) * 7.0;
+
+      // Inter-eye spacing to average eye width (rule of fifths: ideal ~1.0)
+      const leftEyeW = dist(leftEyeOut, leftEyeIn);
+      const rightEyeW = dist(rightEyeIn, rightEyeOut);
+      const avgEyeW = Math.max((leftEyeW + rightEyeW) * 0.5, 1);
+      const interEye = dist(leftEyeIn, rightEyeIn);
+      const eyeRatio = interEye / avgEyeW;
+      const eyeScore = 10 - Math.abs(eyeRatio - 1.05) * 6.5;
+
+      const ratios = clamp(hwScore * 0.40 + mnScore * 0.30 + eyeScore * 0.30, 3.5, 9.8);
+
+      // 3. Facial Thirds Balance (0 - 10)
+      // Forehead landmark 10 sits below hairline, so upper segment is calibrated (~0.82 of mid/lower)
+      const upper = dist(forehead, brow) / 0.82;
+      const middle = dist(brow, subnasale);
+      const lower = dist(subnasale, chin);
+      const total = Math.max(upper + middle + lower, 1);
+      const p1 = upper / total;
+      const p2 = middle / total;
+      const p3 = lower / total;
+      const thirdsErr = Math.abs(p1 - 1 / 3) + Math.abs(p2 - 1 / 3) + Math.abs(p3 - 1 / 3);
+      const thirds = clamp(10 - thirdsErr * 22, 3.5, 9.8);
+
+      // 4. Jaw & Contour Structure (0 - 10)
+      const jawW = dist(leftJaw, rightJaw);
+      const jawToCheek = jawW / faceWidth; // Balanced taper ~0.76 - 0.86
+      const jawBalance = 10 - Math.abs(jawToCheek - 0.81) * 16;
+
+      // Chin angle (leftJaw -> chin -> rightJaw)
+      const a1x = leftJaw.x - chin.x, a1y = leftJaw.y - chin.y;
+      const a2x = rightJaw.x - chin.x, a2y = rightJaw.y - chin.y;
+      const cosAng = clamp(
+        (a1x * a2x + a1y * a2y) / Math.max(Math.hypot(a1x, a1y) * Math.hypot(a2x, a2y), 1),
+        -1, 1
+      );
+      const chinDeg = (Math.acos(cosAng) * 180) / Math.PI; // Balanced ~118 - 135 deg
+      const chinScore = 10 - Math.abs(chinDeg - 125) * 0.14;
+
+      const jaw = clamp(jawBalance * 0.55 + chinScore * 0.45, 3.5, 9.8);
+
+      // Weighted Overall Score / 10
+      const overall = clamp(
+        symmetry * 0.34 + ratios * 0.26 + thirds * 0.20 + jaw * 0.20,
+        3.5,
+        9.8
+      );
+
+      // Face Shape classification
+      let faceShape = "Oval";
+      if (hwRatio > 1.50) faceShape = "Oblong";
+      else if (hwRatio < 1.28 && jawToCheek > 0.83) faceShape = "Square";
+      else if (hwRatio < 1.28) faceShape = "Round";
+      else if (jawToCheek < 0.74) faceShape = "Heart / Diamond";
+      else if (jawToCheek > 0.85) faceShape = "Structured";
+
+      // Expression Detection via Blendshapes
+      let expression = "Neutral & Composed";
+      if (blendshapes && blendshapes.length > 0) {
+        const cats = {};
+        for (const c of blendshapes[0].categories) cats[c.categoryName] = c.score;
+        const smile = ((cats.mouthSmileLeft || 0) + (cats.mouthSmileRight || 0)) * 0.5;
+        const browUp = cats.browInnerUp || 0;
+        const squint = ((cats.eyeSquintLeft || 0) + (cats.eyeSquintRight || 0)) * 0.5;
+        const jawOpen = cats.jawOpen || 0;
+
+        if (smile > 0.45) expression = "Warm Smile Detected";
+        else if (smile > 0.22) expression = "Slight Confident Smile";
+        else if (jawOpen > 0.35) expression = "Expressive / Open";
+        else if (browUp > 0.4) expression = "Curiously Raised Brows";
+        else if (squint > 0.4) expression = "Focused Gaze";
+      }
+
+      return {
+        overall,
+        symmetry,
+        ratios,
+        thirds,
+        jaw,
+        yawAsym,
+        faceShape,
+        expression
+      };
+    }
+
+    function getTier(score) {
+      if (score >= 9.0) return "Model Harmony";
+      if (score >= 8.2) return "Striking Balance";
+      if (score >= 7.4) return "Very Harmonious";
+      if (score >= 6.5) return "Well Balanced";
+      if (score >= 5.5) return "Distinctive Look";
+      return "Unique Angles";
+    }
+
+    function updateUI(data) {
+      const s = data.overall;
+      const col = scoreColor(s);
+
+      overallNum.textContent = s.toFixed(1);
+      overallNum.style.color = col;
+      scoreRing.style.stroke = col;
+      const circumference = 2 * Math.PI * 28; // ~175.9
+      scoreRing.style.strokeDasharray = circumference.toFixed(1);
+      scoreRing.style.strokeDashoffset = (circumference * (1 - s / 10)).toFixed(1);
+
+      tierTitle.textContent = getTier(s);
+      expressionText.textContent = data.expression;
+      shapeTag.textContent = `Face Shape: ${data.faceShape}`;
+
+      const setBar = (labelEl, barEl, val) => {
+        labelEl.textContent = `${val.toFixed(1)}`;
+        barEl.style.width = `${clamp(val * 10, 0, 100)}%`;
+        barEl.style.background = scoreColor(val);
+      };
+
+      setBar(mSym, bSym, data.symmetry);
+      setBar(mRatio, bRatio, data.ratios);
+      setBar(mThirds, bThirds, data.thirds);
+      setBar(mJaw, bJaw, data.jaw);
+    }
+
+    function resetUI() {
+      overallNum.textContent = "--";
+      overallNum.style.color = "#f3f7ff";
+      scoreRing.style.strokeDashoffset = "176";
+      tierTitle.textContent = "No Face Detected";
+      expressionText.textContent = "Point camera at a face in good light";
+      shapeTag.textContent = "Face Shape: --";
+      [mSym, mRatio, mThirds, mJaw].forEach((el) => (el.textContent = "--"));
+      [bSym, bRatio, bThirds, bJaw].forEach((el) => (el.style.width = "0%"));
+    }
+
+    // Pixel-perfect mapping from normalized landmarks to object-fit: cover canvas
+    function mapPoint(lm, vw, vh, cw, ch) {
+      const scale = Math.max(cw / vw, ch / vh);
+      const drawW = vw * scale;
+      const drawH = vh * scale;
+      const offsetX = (cw - drawW) / 2;
+      const offsetY = (ch - drawH) / 2;
+      return {
+        x: lm.x * drawW + offsetX,
+        y: lm.y * drawH + offsetY
+      };
+    }
+
+    function drawPath(landmarks, indices, vw, vh, cw, ch, strokeStyle, lineWidth = 2) {
+      ctx.beginPath();
+      indices.forEach((idx, i) => {
+        const p = mapPoint(landmarks[idx], vw, vh, cw, ch);
+        if (i === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      });
+      ctx.strokeStyle = strokeStyle;
+      ctx.lineWidth = lineWidth;
+      ctx.stroke();
+    }
+
+    function drawOverlay(landmarks, score) {
+      const cw = canvas.width;
+      const ch = canvas.height;
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+
+      ctx.clearRect(0, 0, cw, ch);
+      const mode = hudModes[hudModeIdx];
+      if (!landmarks || mode === "Clean") return;
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const accent = scoreColor(score);
+
+      if (mode === "Mesh") {
+        // Full 468-point mesh dots + contour
+        drawPath(landmarks, FACE_OVAL, vw, vh, cw, ch, "rgba(56, 189, 248, 0.45)", 1.5 * dpr);
+        ctx.fillStyle = "rgba(125, 211, 252, 0.72)";
+        for (let i = 0; i < landmarks.length; i += 2) {
+          const p = mapPoint(landmarks[i], vw, vh, cw, ch);
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 1.3 * dpr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        return;
+      }
+
+      // "Guides" Mode: Symmetry midline, contour, eyes, lips & thirds lines
+      drawPath(landmarks, FACE_OVAL, vw, vh, cw, ch, `${accent}bb`, 2 * dpr);
+      drawPath(landmarks, LEFT_EYE, vw, vh, cw, ch, "rgba(255,255,255,0.75)", 1.4 * dpr);
+      drawPath(landmarks, RIGHT_EYE, vw, vh, cw, ch, "rgba(255,255,255,0.75)", 1.4 * dpr);
+      drawPath(landmarks, LIPS_OUTER, vw, vh, cw, ch, "rgba(255,255,255,0.65)", 1.4 * dpr);
+
+      // Symmetry Midline
+      const top = mapPoint(landmarks[10], vw, vh, cw, ch);
+      const bot = mapPoint(landmarks[152], vw, vh, cw, ch);
+      ctx.save();
+      ctx.setLineDash([5 * dpr, 5 * dpr]);
+      ctx.beginPath();
+      ctx.moveTo(top.x, top.y);
+      ctx.lineTo(bot.x, bot.y);
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.85)";
+      ctx.lineWidth = 1.5 * dpr;
+      ctx.stroke();
+
+      // Horizontal cheek & facial third markers
+      const lCheek = mapPoint(landmarks[234], vw, vh, cw, ch);
+      const rCheek = mapPoint(landmarks[454], vw, vh, cw, ch);
+      ctx.beginPath();
+      ctx.moveTo(lCheek.x, lCheek.y);
+      ctx.lineTo(rCheek.x, rCheek.y);
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.4)";
+      ctx.stroke();
+      ctx.restore();
+
+      // Key landmark nodes
+      const keyIdx = [10, 9, 2, 152, 234, 454, 172, 397, 33, 263, 61, 291];
+      ctx.fillStyle = accent;
+      for (const idx of keyIdx) {
+        const p = mapPoint(landmarks[idx], vw, vh, cw, ch);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 2.8 * dpr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function loop() {
+      if (
+        !isFrozen &&
+        !isSwitching &&
+        faceLandmarker &&
+        video.readyState >= 2 &&
+        video.videoWidth > 0 &&
+        video.currentTime !== lastVideoTime
+      ) {
+        lastVideoTime = video.currentTime;
+        const result = faceLandmarker.detectForVideo(video, performance.now());
+
+        if (result.faceLandmarks && result.faceLandmarks.length > 0) {
+          const lm = result.faceLandmarks[0];
+          const raw = analyzeFace(lm, result.faceBlendshapes, video.videoWidth, video.videoHeight);
+
+          if (!smooth) {
+            smooth = { ...raw };
+          } else {
+            smooth.overall += (raw.overall - smooth.overall) * ALPHA;
+            smooth.symmetry += (raw.symmetry - smooth.symmetry) * ALPHA;
+            smooth.ratios += (raw.ratios - smooth.ratios) * ALPHA;
+            smooth.thirds += (raw.thirds - smooth.thirds) * ALPHA;
+            smooth.jaw += (raw.jaw - smooth.jaw) * ALPHA;
+            smooth.yawAsym = raw.yawAsym;
+            smooth.faceShape = raw.faceShape;
+            smooth.expression = raw.expression;
+          }
+
+          updateUI(smooth);
+          drawOverlay(lm, smooth.overall);
+
+          if (raw.yawAsym > 0.2) {
+            statusPill.textContent = "Look straight ahead for best accuracy";
+          } else {
+            statusPill.textContent = "Live Face Analysis Active";
+          }
+        } else {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          smooth = null;
+          resetUI();
+          statusPill.textContent = "Position face inside the frame";
+        }
+      }
+
+      requestAnimationFrame(loop);
+    }
+
+    // Controls
+    switchBtn.addEventListener("click", async () => {
+      if (isSwitching) return;
+      isSwitching = true;
+      switchBtn.disabled = true;
+      statusPill.textContent = "Switching camera...";
+
+      const nextMode = facingMode === "user" ? "environment" : "user";
+      try {
+        await startCamera(nextMode);
+        if (isFrozen) {
+          isFrozen = false;
+          freezeBtn.classList.remove("active");
+          freezeBtn.textContent = "Freeze";
+        }
+        statusPill.textContent = nextMode === "user" ? "Front camera active" : "Back camera active";
+      } catch (err) {
+        statusPill.textContent = "Could not switch camera on this device";
+      } finally {
+        isSwitching = false;
+        switchBtn.disabled = false;
+      }
+    });
+
+    modeBtn.addEventListener("click", () => {
+      hudModeIdx = (hudModeIdx + 1) % hudModes.length;
+      modeText.textContent = hudModes[hudModeIdx];
+      if (hudModes[hudModeIdx] === "Clean") {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+    });
+
+    freezeBtn.addEventListener("click", () => {
+      isFrozen = !isFrozen;
+      freezeBtn.classList.toggle("active", isFrozen);
+      freezeBtn.textContent = isFrozen ? "Resume" : "Freeze";
+      if (isFrozen) {
+        video.pause();
+        statusPill.textContent = "Analysis paused (Frozen)";
+      } else {
+        video.play();
+        statusPill.textContent = "Live Face Analysis Active";
+      }
+    });
+
+    async function boot() {
+      showModal(
+        "Loading Face Analyzer",
+        "Downloading real-time 468-point facial landmark model and opening camera...",
+        false,
+        true
+      );
+      try {
+        if (!faceLandmarker) {
+          await initLandmarker();
+        }
+        await startCamera(facingMode);
+        hideModal();
+        statusPill.textContent = "Live Face Analysis Active";
+      } catch (err) {
+        showModal(
+          "Camera Access Needed",
+          `${err.message || "Please allow camera permissions."} Note: Mobile browsers require HTTPS (or localhost) for camera access.`,
+          true,
+          false
+        );
+      }
+    }
+
+    startBtn.addEventListener("click", boot);
+
+    // Start loop and initialize
+    requestAnimationFrame(loop);
+    boot();
+  </script>
+</body>
+</html>
